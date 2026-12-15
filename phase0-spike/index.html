@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VocalBridge Phase 0 — MediaPipe Hardware Spike</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0f17;
+        --panel: #141b29;
+        --border: #2a3750;
+        --text: #f3f6fc;
+        --muted: #a6b4cc;
+        --accent: #38bdf8;
+        --ok: #34d399;
+        --warn: #fbbf24;
+        --bad: #f87171;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.45;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.35rem;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 660px 1fr;
+        gap: 16px;
+        align-items: start;
+      }
+      @media (max-width: 1100px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      button,
+      select {
+        min-height: 44px;
+        padding: 8px 14px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: #1e293b;
+        color: var(--text);
+        cursor: pointer;
+      }
+      button.primary {
+        background: #0284c7;
+        border-color: #38bdf8;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .stage {
+        position: relative;
+        width: 640px;
+        height: 480px;
+        background: #000;
+        border-radius: 8px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+      }
+      video,
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 640px;
+        height: 480px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+      pre {
+        background: #070a10;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px;
+        overflow: auto;
+        max-height: 280px;
+        font-size: 0.82rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        background: #1e293b;
+      }
+      .ok { color: var(--ok); }
+      .warn { color: var(--warn); }
+      .bad { color: var(--bad); }
+    </style>
+  </head>
+  <body>
+    <h1>VocalBridge — Phase 0 MediaPipe Hardware Spike (640×480)</h1>
+    <div class="controls">
+      <select id="sourceSelect" aria-label="Video source">
+        <option value="synthetic">Synthetic 640×480 Motion Feed</option>
+        <option value="webcam">Live Webcam (640×480)</option>
+      </select>
+      <select id="modeSelect" aria-label="Benchmark mode">
+        <option value="pose-10">Pose Only @ 10 FPS</option>
+        <option value="pose-24">Pose Only @ 24 FPS</option>
+        <option value="staggered">Staggered Pose (10/24) + Face + Hand</option>
+      </select>
+      <select id="delegateSelect" aria-label="Inference delegate">
+        <option value="GPU">WebGL / GPU (WASM fallback)</option>
+        <option value="CPU">WASM / CPU only</option>
+      </select>
+      <button id="startBtn" class="primary">Start Run</button>
+      <button id="stopBtn" disabled>Stop</button>
+      <button id="autoBenchBtn">Run Full 3-Phase Benchmark Suite</button>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="stage">
+          <video id="webcamVideo" width="640" height="480" playsinline muted></video>
+          <canvas id="sourceCanvas" width="640" height="480"></canvas>
+          <canvas id="overlayCanvas" width="640" height="480"></canvas>
+        </div>
+        <p id="statusLine" style="margin: 10px 0 0; color: var(--muted)">
+          Status: Idle — ready to initialize worker.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2 style="margin: 0 0 10px; font-size: 1.05rem">Live Telemetry</h2>
+        <table>
+          <tbody>
+            <tr><th>Active Mode</th><td id="mMode">—</td></tr>
+            <tr><th>Delegate</th><td id="mDelegate">—</td></tr>
+            <tr><th>Target / Actual FPS</th><td id="mFps">—</td></tr>
+            <tr><th>Pose Inference (mean / p95 / max)</th><td id="mPose">—</td></tr>
+            <tr><th>Face Inference (mean / p95 / max)</th><td id="mFace">—</td></tr>
+            <tr><th>Hand Inference (mean / p95 / max)</th><td id="mHand">—</td></tr>
+            <tr><th>Frame Total (mean / p95 / max)</th><td id="mTotal">—</td></tr>
+            <tr><th>Watchdog (&gt;45 ms drops)</th><td id="mWatchdog">0</td></tr>
+            <tr><th>JS Heap Used / Total (MB)</th><td id="mHeap">—</td></tr>
+            <tr><th>Kinetic Energy / Burst State</th><td id="mMotion">—</td></tr>
+          </tbody>
+        </table>
+        <h3 style="margin: 14px 0 6px; font-size: 0.95rem">Suite Report JSON</h3>
+        <pre id="reportJson">{}</pre>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
